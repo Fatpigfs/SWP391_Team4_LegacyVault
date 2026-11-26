@@ -7,6 +7,7 @@ import OwnerLayout from '../../components/vault/OwnerLayout.jsx'
 import { Breadcrumbs, ErrorState, LoadingState } from '../../components/vault/PageStates.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { vaultContent } from '../../data/vaultContent.js'
+import usePlanAccess from '../../hooks/usePlanAccess.js'
 import { useLanguage } from '../../i18n/LanguageContext.jsx'
 import { deleteAssetApi, getAsset } from '../../services/vaultService.js'
 import { deleteAssignmentByAssetIdApi, getAssignmentByAssetIdApi } from '../../services/assignmentService.js'
@@ -35,6 +36,7 @@ export default function AssetDetailsPage({ assetId: propAssetId, onClose, isModa
 
   const { user } = useAuth()
   const { language } = useLanguage()
+  const { isPaidPlan, loadingPlan } = usePlanAccess()
   const isVi = language === 'vi'
   const t = vaultContent[language]
   const copy = t.assetDetails
@@ -401,7 +403,7 @@ export default function AssetDetailsPage({ assetId: propAssetId, onClose, isModa
               <h2 id="handover-title" className="section-title" style={{ margin: 0 }}>
                 {isVi ? 'Cấu hình bàn giao di sản' : 'Handover Configuration'}
               </h2>
-              {assignment && (
+              {assignment && isPaidPlan && (
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <Button
                     size="sm"
@@ -415,6 +417,11 @@ export default function AssetDetailsPage({ assetId: propAssetId, onClose, isModa
                       : (isVi ? 'Hủy phân bổ' : 'Unassign')}
                   </Button>
                 </div>
+              )}
+              {assignment && !loadingPlan && !isPaidPlan && (
+                <span className="badge amber">
+                  {isVi ? 'Chỉ xem (Gói Free)' : 'Read-only (Free Plan)'}
+                </span>
               )}
             </div>
 
@@ -450,10 +457,17 @@ export default function AssetDetailsPage({ assetId: propAssetId, onClose, isModa
                     ? 'Chỉ định người thụ hưởng và người thi hành để bảo vệ và kích hoạt quy trình bàn giao tài sản khi cần thiết.'
                     : 'Assign designated beneficiaries and an executor to protect and handover this asset.'}
                 </p>
-                <Button onClick={() => setIsEditAssignmentModalOpen(true)} size="sm">
-                  <Icon name="pencil" size={14} />
-                  {isVi ? 'Thiết lập bàn giao' : 'Assign Asset'}
-                </Button>
+                {!loadingPlan && !isPaidPlan ? (
+                  <Button to={`${ownerPaths.billing}?plan=essentials`} size="sm">
+                    <Icon name="lock" size={14} />
+                    {isVi ? 'Nâng cấp gói để thiết lập bàn giao' : 'Upgrade Plan to Assign Asset'}
+                  </Button>
+                ) : (
+                  <Button onClick={() => setIsEditAssignmentModalOpen(true)} size="sm">
+                    <Icon name="pencil" size={14} />
+                    {isVi ? 'Thiết lập bàn giao' : 'Assign Asset'}
+                  </Button>
+                )}
               </div>
             ) : (
               // Trạng thái tài sản ĐÃ có cấu hình bàn giao (200 OK)

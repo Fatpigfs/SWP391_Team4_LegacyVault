@@ -27,6 +27,7 @@ import { HANDOVER_STATUS, hasReached } from '../../handover/handoverStatus.js'
 import useAsync from '../../hooks/useAsync.js'
 import { useLanguage } from '../../i18n/LanguageContext.jsx'
 import { listBeneficiaryCases, requestHandoverOtpApi } from '../../services/handoverService.js'
+import BeneficiaryFaceVerification from './BeneficiaryFaceVerification.jsx'
 
 function getMilestoneDoneCount(status) {
   if (status === HANDOVER_STATUS.REJECTED) return null
@@ -64,6 +65,10 @@ export default function BeneficiaryHandoversPage() {
   const t = handoverContent[language]
   const { status, data: cases, error, reload } = useAsync(() => listBeneficiaryCases(user), user?.id)
 
+  // State for one-time Face Enrollment at the Beneficiary Dashboard level
+  const [faceEnrolled, setFaceEnrolled] = useState(false)
+  const [enrollPromptTick, setEnrollPromptTick] = useState(0)
+
   // State for the Access Code Verification Modal (with overlay)
   const [selectedCaseForClaim, setSelectedCaseForClaim] = useState(null)
   const [claimEmail, setClaimEmail] = useState('')
@@ -86,6 +91,12 @@ export default function BeneficiaryHandoversPage() {
       handover.status === HANDOVER_STATUS.PENDING_LEGAL_APPROVAL ||
       handover.status === HANDOVER_STATUS.APPROVED
     ) {
+      return
+    }
+
+    // Require one-time face enrollment on the Beneficiary Dashboard before opening any case
+    if (!faceEnrolled) {
+      setEnrollPromptTick((tick) => tick + 1)
       return
     }
 
@@ -184,6 +195,15 @@ export default function BeneficiaryHandoversPage() {
         <div className="beneficiary-hero__emblem" aria-hidden="true">
           <Gift size={30} strokeWidth={1.75} />
         </div>
+      </section>
+
+      <section className="card handover-panel" style={{ marginBottom: '20px' }} aria-labelledby="flow6-face-title">
+        <BeneficiaryFaceVerification
+          flowMode="enroll"
+          copy={t.caseView.face}
+          onVerificationStateChange={setFaceEnrolled}
+          externalOpenRequest={enrollPromptTick}
+        />
       </section>
 
       {status === 'loading' && <LoadingState label={t.loading} />}

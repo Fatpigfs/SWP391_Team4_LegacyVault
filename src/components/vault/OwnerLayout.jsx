@@ -1,7 +1,9 @@
 import { NavLink, matchPath, useLocation } from 'react-router-dom'
+import { Lock } from 'lucide-react'
 import DashboardLayout from '../dashboard/DashboardLayout.jsx'
 import Icon from '../Icon.jsx'
 import { vaultContent } from '../../data/vaultContent.js'
+import usePlanAccess from '../../hooks/usePlanAccess.js'
 import { useLanguage } from '../../i18n/LanguageContext.jsx'
 import { IS_DEMO_MODE } from '../../services/vaultService.js'
 import { ownerPaths } from '../../vault/paths.js'
@@ -15,6 +17,7 @@ import '../../styles/app-shell.css'
 export default function OwnerLayout({ children, showDemoBanner = true, showThemeToggle = true }) {
   const { language } = useLanguage()
   const { pathname } = useLocation()
+  const { isPaidPlan, loadingPlan } = usePlanAccess()
   const isVi = language === 'vi'
   const t = vaultContent[language]
 
@@ -30,8 +33,8 @@ export default function OwnerLayout({ children, showDemoBanner = true, showTheme
       label: isVi ? 'Bàn giao' : 'Legacy',
       links: [
         { to: ownerPaths.contacts, label: t.nav.contacts, icon: 'users' },
-        { to: ownerPaths.assignments, label: t.nav.assignments, icon: 'layers' },
-        { to: ownerPaths.dms, label: t.nav.dms, icon: 'shield' },
+        { to: ownerPaths.assignments, label: t.nav.assignments, icon: 'layers', requiresPaid: true },
+        { to: ownerPaths.dms, label: t.nav.dms, icon: 'shield', requiresPaid: true },
       ],
     },
     {
@@ -64,7 +67,14 @@ export default function OwnerLayout({ children, showDemoBanner = true, showTheme
               <span className="owner-nav__icon" aria-hidden="true">
                 <Icon name={link.icon} size={16} />
               </span>
-              <span className="owner-nav__text">{link.label}</span>
+              <span className="owner-nav__text" style={{ flex: 1 }}>{link.label}</span>
+              {link.requiresPaid && !loadingPlan && !isPaidPlan && (
+                <Lock
+                  size={13}
+                  aria-label={isVi ? 'Yêu cầu nâng cấp gói' : 'Paid plan required'}
+                  style={{ opacity: 0.65, flexShrink: 0 }}
+                />
+              )}
             </NavLink>
           ))}
         </div>

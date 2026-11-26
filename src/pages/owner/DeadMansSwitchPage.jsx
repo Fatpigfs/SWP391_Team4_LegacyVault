@@ -11,12 +11,15 @@ import {
   Clock3,
   ShieldCheck,
   Circle,
+  Lock,
 } from 'lucide-react'
 import Button from '../../components/Button.jsx'
 import FormAlert from '../../components/auth/FormAlert.jsx'
+import PlanUpgradeBanner from '../../components/billing/PlanUpgradeBanner.jsx'
 import OwnerLayout from '../../components/vault/OwnerLayout.jsx'
 import PageHeader from '../../components/vault/PageHeader.jsx'
 import { LoadingState, ErrorState } from '../../components/vault/PageStates.jsx'
+import usePlanAccess from '../../hooks/usePlanAccess.js'
 import { useLanguage } from '../../i18n/LanguageContext.jsx'
 import { computeDmsView, dateLabel, formatCountdown, formatTimeInterval } from '../../vault/dmsLogic.js'
 import {
@@ -73,6 +76,8 @@ export default function DeadMansSwitchPage() {
   const { language } = useLanguage()
   const isVi = language === 'vi'
   const { endSession } = useAuth()
+  const { isPaidPlan, loadingPlan } = usePlanAccess()
+  const isLockedFreePlan = !loadingPlan && !isPaidPlan
   const location = useLocation()
 
   // Real backend states
@@ -424,38 +429,45 @@ export default function DeadMansSwitchPage() {
             : 'Automated fail-safe trigger that initiates handover verification if you are unable to check in.'
         }
         status={
-          !loading && dmsData && (
-            <span
-              className={`badge ${
-                dms === 'active'
-                  ? 'green'
+          !loading && !loadingPlan && (
+            isLockedFreePlan ? (
+              <span className="badge amber">
+                <Lock size={12} style={{ marginRight: 6, verticalAlign: 'middle' }} aria-hidden="true" />
+                {isVi ? 'TẠM DỪNG (GÓI FREE)' : 'PAUSED (FREE PLAN)'}
+              </span>
+            ) : dmsData ? (
+              <span
+                className={`badge ${
+                  dms === 'active'
+                    ? 'green'
+                    : dms === 'soon'
+                    ? 'amber'
+                    : 'red'
+                }`}
+              >
+                <Circle size={9} strokeWidth={0} fill="currentColor" style={{ marginRight: 6, verticalAlign: 'middle' }} aria-hidden="true" />
+                {dms === 'active'
+                  ? isVi ? 'ĐANG GIÁM SÁT' : 'MONITORING ACTIVE'
                   : dms === 'soon'
-                  ? 'amber'
-                  : 'red'
-              }`}
-            >
-              <Circle size={9} strokeWidth={0} fill="currentColor" style={{ marginRight: 6, verticalAlign: 'middle' }} aria-hidden="true" />
-              {dms === 'active'
-                ? isVi ? 'ĐANG GIÁM SÁT' : 'MONITORING ACTIVE'
-                : dms === 'soon'
-                ? isVi ? 'SẮP ĐẾN HẠN' : 'CHECK-IN DUE SOON'
-                : dms === 'warning'
-                ? isVi ? 'ĐANG TRONG THỜI GIAN ÂN HẠN' : 'GRACE PERIOD WARNING'
-                : dms === 'triggered'
-                ? isVi ? 'ĐÃ KÍCH HOẠT CHUYỂN GIAO' : 'HANDOVER TRIGGERED'
-                : isVi ? 'LỖI TRẠNG THÁI' : 'STATUS ERROR'}
-            </span>
+                  ? isVi ? 'SẮP ĐẾN HẠN' : 'CHECK-IN DUE SOON'
+                  : dms === 'warning'
+                  ? isVi ? 'ĐANG TRONG THỜI GIAN ÂN HẠN' : 'GRACE PERIOD WARNING'
+                  : dms === 'triggered'
+                  ? isVi ? 'ĐÃ KÍCH HOẠT CHUYỂN GIAO' : 'HANDOVER TRIGGERED'
+                  : isVi ? 'LỖI TRẠNG THÁI' : 'STATUS ERROR'}
+              </span>
+            ) : null
           )
         }
       />
 
-      {loading && (
+      {(loading || loadingPlan) && (
         <LoadingState
           label={isVi ? "Đang đồng bộ trạng thái Dead Man's Switch từ máy chủ…" : "Syncing Dead Man's Switch from server…"}
         />
       )}
 
-      {!loading && pageError && (
+      {!loading && !loadingPlan && pageError && (
         <ErrorState
           message={pageError}
           retryLabel={isVi ? 'Thử lại' : 'Retry'}
@@ -463,7 +475,72 @@ export default function DeadMansSwitchPage() {
         />
       )}
 
-      {!loading && !pageError && (
+      {!loading && !loadingPlan && !pageError && isLockedFreePlan && (
+        <>
+          <PlanUpgradeBanner
+            feature="dms"
+            hasExistingData={Boolean(dmsData?.dmsId)}
+          />
+
+          {dmsData?.dmsId && (
+            <>
+              <div className="dms-grid">
+                <section className="panel parameters">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                    <h3 style={{ margin: 0 }}>{isVi ? 'Cấu hình đã bảo lưu (Chỉ xem)' : 'Preserved Parameters (Read-only)'}</h3>
+                    <span className="badge amber">
+                      <Lock size={12} style={{ marginRight: 4 }} />
+                      {isVi ? 'Đã tạm dừng' : 'Paused'}
+                    </span>
+                  </div>
+                  <div>
+                    <span>{isVi ? 'Chu kỳ kiểm tra' : 'Check-in Interval'}</span>
+                    <b>{intervalText}</b>
+                  </div>
+                  <div>
+                    <span>{isVi ? 'Thời gian ân hạn' : 'Grace Period'}</span>
+                    <b>{graceDurationText}</b>
+                  </div>
+                  <div>
+                    <span>{isVi ? 'Lần điểm danh gần nhất' : 'Last Check-in'}</span>
+                    <b>{lastText}</b>
+                  </div>
+                  <div>
+                    <span>{isVi ? 'Đại diện thi hành' : 'Designated Executor'}</span>
+                    <b>
+                      {dmsData?.executorName
+                        ? `${dmsData.executorName} (${dmsData.executorEmail || ''})`
+                        : (isVi ? 'Chưa chỉ định' : 'None')}
+                    </b>
+                  </div>
+                </section>
+              </div>
+
+              {logs.length > 0 && (
+                <>
+                  <h3 className="audit-heading">
+                    {isVi ? 'Nhật ký điểm danh trước đây (Check-In Audit Log)' : 'Previous Check-In Audit Log'}
+                  </h3>
+                  <div className="panel audit-table">
+                    {logs.map((item, idx) => (
+                      <div className="audit-row" key={item.id || idx}>
+                        <div>
+                          <b>{item.title}</b>
+                          <small>{item.via}</small>
+                        </div>
+                        <span>{item.date}</span>
+                        <span className="badge green">{isVi ? 'Hợp lệ' : 'Verified'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {!loading && !loadingPlan && !pageError && !isLockedFreePlan && (
         <>
           {successToast && (
             <div style={{ marginBottom: '16px' }}>

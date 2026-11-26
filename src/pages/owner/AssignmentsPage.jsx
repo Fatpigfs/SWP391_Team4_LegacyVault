@@ -15,13 +15,16 @@ import {
   Users,
   Clock,
   Trash2,
+  Lock,
 } from 'lucide-react'
 import Button from '../../components/Button.jsx'
 import FormAlert from '../../components/auth/FormAlert.jsx'
+import PlanUpgradeBanner from '../../components/billing/PlanUpgradeBanner.jsx'
 import OwnerLayout from '../../components/vault/OwnerLayout.jsx'
 import PageHeader from '../../components/vault/PageHeader.jsx'
 import { LoadingState } from '../../components/vault/PageStates.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
+import usePlanAccess from '../../hooks/usePlanAccess.js'
 import { useLanguage } from '../../i18n/LanguageContext.jsx'
 import { getAssetsListApi } from '../../services/vaultService.js'
 import { getContactsApi } from '../../services/contactService.js'
@@ -46,6 +49,7 @@ export default function AssignmentsPage() {
   const { language } = useLanguage()
   const isVi = language === 'vi'
   const { endSession } = useAuth()
+  const { isPaidPlan, loadingPlan } = usePlanAccess()
   const location = useLocation()
 
   // Mode: 'list' (Assignments management) vs 'wizard' (Create Assignment Wizard)
@@ -567,7 +571,8 @@ export default function AssignmentsPage() {
   // ==========================================
   // VIEW 1: ASSIGNMENTS LIST (Quản lý bàn giao)
   // ==========================================
-  if (viewMode === 'list') {
+  if (viewMode === 'list' || (!loadingPlan && !isPaidPlan)) {
+    const isLockedFreePlan = !loadingPlan && !isPaidPlan
     return (
       <OwnerLayout>
         <PageHeader
@@ -580,12 +585,21 @@ export default function AssignmentsPage() {
               : 'Manage handover configurations, beneficiaries, and executors assigned to your digital assets.'
           }
           actions={
-            <Button onClick={openCreateWizard}>
-              <Plus size={16} />
-              {isVi ? 'Tạo bàn giao mới' : 'New Assignment'}
-            </Button>
+            !isLockedFreePlan && (
+              <Button onClick={openCreateWizard}>
+                <Plus size={16} />
+                {isVi ? 'Tạo bàn giao mới' : 'New Assignment'}
+              </Button>
+            )
           }
         />
+
+        {isLockedFreePlan && (
+          <PlanUpgradeBanner
+            feature="assignments"
+            hasExistingData={assignments.length > 0}
+          />
+        )}
 
         {editSuccessMessage && (
           <div style={{ marginBottom: '16px' }}>
@@ -599,30 +613,32 @@ export default function AssignmentsPage() {
           </div>
         )}
 
-        {loadingList ? (
+        {loadingList || loadingPlan ? (
           <div style={{ padding: '40px 0' }}>
             <LoadingState
               label={isVi ? 'Đang tải danh sách hồ sơ bàn giao…' : 'Loading assignments list…'}
             />
           </div>
         ) : assignments.length === 0 ? (
-          <div className="panel contact-panel">
-            <div className="empty-state">
-              <div className="empty-icon">
-                <Layers size={36} strokeWidth={1.5} />
+          !isLockedFreePlan ? (
+            <div className="panel contact-panel">
+              <div className="empty-state">
+                <div className="empty-icon">
+                  <Layers size={36} strokeWidth={1.5} />
+                </div>
+                <h2>{isVi ? 'Chưa có cấu hình bàn giao nào' : 'No Assignments Yet'}</h2>
+                <p>
+                  {isVi
+                    ? 'Bạn chưa thiết lập hồ sơ bàn giao nào. Hãy bắt đầu bằng cách tạo cấu hình bàn giao tài sản đầu tiên.'
+                    : 'You have not configured any asset assignments yet. Start by assigning an asset to your designated beneficiaries and executor.'}
+                </p>
+                <Button onClick={openCreateWizard}>
+                  <Plus size={16} />
+                  {isVi ? 'Tạo bàn giao mới' : 'Create New Assignment'}
+                </Button>
               </div>
-              <h2>{isVi ? 'Chưa có cấu hình bàn giao nào' : 'No Assignments Yet'}</h2>
-              <p>
-                {isVi
-                  ? 'Bạn chưa thiết lập hồ sơ bàn giao nào. Hãy bắt đầu bằng cách tạo cấu hình bàn giao tài sản đầu tiên.'
-                  : 'You have not configured any asset assignments yet. Start by assigning an asset to your designated beneficiaries and executor.'}
-              </p>
-              <Button onClick={openCreateWizard}>
-                <Plus size={16} />
-                {isVi ? 'Tạo bàn giao mới' : 'Create New Assignment'}
-              </Button>
             </div>
-          </div>
+          ) : null
         ) : (
           <section className="panel contact-panel">
             <div className="contact-table-wrap">
@@ -679,21 +695,34 @@ export default function AssignmentsPage() {
                       </td>
                       <td>{formatDisplayDate(item.createdAt)}</td>
                       <td>
-                        <span className="badge green">
-                          <CheckCircle2 size={12} style={{ marginRight: 4 }} />
-                          {isVi ? 'Đang hiệu lực' : 'Active'}
-                        </span>
+                        {isLockedFreePlan ? (
+                          <span className="badge amber">
+                            <Lock size={12} style={{ marginRight: 4 }} />
+                            {isVi ? 'Tạm khóa (Gói Free)' : 'Locked (Free Plan)'}
+                          </span>
+                        ) : (
+                          <span className="badge green">
+                            <CheckCircle2 size={12} style={{ marginRight: 4 }} />
+                            {isVi ? 'Đang hiệu lực' : 'Active'}
+                          </span>
+                        )}
                       </td>
                       <td>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setDeletingAssignment(item)}
-                          style={{ color: 'var(--color-danger, #ef4444)' }}
-                        >
-                          <Trash2 size={13} style={{ marginRight: 4 }} />
-                          {isVi ? 'Xóa' : 'Delete'}
-                        </Button>
+                        {isLockedFreePlan ? (
+                          <span style={{ fontSize: '0.78rem', color: 'var(--color-muted)' }}>
+                            {isVi ? 'Chỉ xem' : 'Read-only'}
+                          </span>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setDeletingAssignment(item)}
+                            style={{ color: 'var(--color-danger, #ef4444)' }}
+                          >
+                            <Trash2 size={13} style={{ marginRight: 4 }} />
+                            {isVi ? 'Xóa' : 'Delete'}
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}

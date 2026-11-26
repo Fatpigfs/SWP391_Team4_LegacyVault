@@ -2,9 +2,25 @@
 // Prices and limits come from src/services/pricingService.js; the functions below
 // turn those numbers into sentences. `plans` keys match the plan `id` from the API.
 
+const enFullFeatures = [
+  { label: 'Store digital asset information', supported: true },
+  { label: 'Add trusted contacts', supported: true },
+  { label: 'Store and attach encrypted documents', supported: true },
+  { label: 'Assignments', supported: true },
+  { label: "Dead Man's Switch", supported: true },
+]
+
+const viFullFeatures = [
+  { label: 'Lưu thông tin tài sản số', supported: true },
+  { label: 'Thêm những người liên hệ', supported: true },
+  { label: 'Lưu trữ và đính kèm tài liệu được mã hóa', supported: true },
+  { label: 'Assignments', supported: true },
+  { label: "Dead Man's Switch", supported: true },
+]
+
 const en = {
   title: 'Compare plans',
-  description: 'Start free. Upgrade when you need more storage, collections, or trusted contacts.',
+  description: 'Start free. Upgrade to access more features.',
   controls: {
     badge: 'Plan controls',
     text: 'Choose monthly or yearly pricing.',
@@ -15,6 +31,9 @@ const en = {
   error: 'We could not load the plans. Please try again.',
   retry: 'Try again',
   free: 'Free',
+  includedInPlan: 'Included in your plan',
+  renewCta: (name) => `Renew ${name}`,
+  stackCta: (name) => `Add ${name}`,
   recommended: 'Most balanced',
   perMonth: '/month',
   perYear: '/year',
@@ -29,18 +48,29 @@ const en = {
   plans: {
     free: {
       name: 'Free',
-      headline: 'Start with a few important records and one trusted person.',
+      headline: 'Start by creating your digital assets and adding trusted contacts.',
       cta: 'Start free',
+      features: [
+        { label: 'Store digital asset information', supported: true },
+        { label: 'Add trusted contacts', supported: true },
+        { label: 'Store and attach encrypted documents', supported: true },
+        { label: 'Assignments', supported: false },
+        { label: "Dead Man's Switch", supported: false },
+      ],
     },
     essentials: {
       name: 'Essentials',
-      headline: 'Protect the passwords, documents, and instructions that matter most.',
+      headline: "Unlock Assignments and Dead Man's Switch.",
       cta: 'Start Essentials',
+      features: enFullFeatures,
     },
     plus: {
-      name: 'Plus',
-      headline: 'More room for families managing larger digital estates.',
-      cta: 'Start Plus',
+      name: 'Yearly Plan',
+      badge: 'Best value · Save 20%',
+      headline: 'All Essentials features for a full year.',
+      cta: 'Start Yearly Plan',
+      billingNote: 'billed annually',
+      features: enFullFeatures,
     },
   },
 }
@@ -48,7 +78,7 @@ const en = {
 const vi = {
   title: 'So sánh các gói',
   description:
-    'Bắt đầu miễn phí. Nâng cấp khi bạn cần thêm dung lượng, bộ sưu tập hoặc người liên hệ tin cậy.',
+    'Bắt đầu miễn phí. Nâng cấp để sử dụng nhiều chức năng hơn.',
   controls: {
     badge: 'Tùy chọn gói',
     text: 'Chọn thanh toán theo tháng hoặc theo năm.',
@@ -59,6 +89,9 @@ const vi = {
   error: 'Không thể tải các gói. Vui lòng thử lại.',
   retry: 'Thử lại',
   free: 'Miễn phí',
+  includedInPlan: 'Đã bao gồm trong gói hiện tại',
+  renewCta: (name) => `Gia hạn ${name}`,
+  stackCta: (name) => `Mua cộng dồn ${name}`,
   recommended: 'Cân bằng nhất',
   perMonth: '/tháng',
   perYear: '/năm',
@@ -73,18 +106,29 @@ const vi = {
   plans: {
     free: {
       name: 'Miễn phí',
-      headline: 'Bắt đầu với một vài hồ sơ quan trọng và một người tin cậy.',
+      headline: 'Hãy bắt đầu bằng việc tạo các tài sản kỹ thuật số của bạn và thêm những người liên hệ.',
       cta: 'Bắt đầu miễn phí',
+      features: [
+        { label: 'Lưu thông tin tài sản số', supported: true },
+        { label: 'Thêm những người liên hệ', supported: true },
+        { label: 'Lưu trữ và đính kèm tài liệu được mã hóa', supported: true },
+        { label: 'Chưa hỗ trợ Assignments', supported: false },
+        { label: "Chưa hỗ trợ Dead Man's Switch", supported: false },
+      ],
     },
     essentials: {
       name: 'Essentials',
-      headline: 'Bảo vệ mật khẩu, tài liệu và chỉ dẫn quan trọng nhất của bạn.',
+      headline: "Mở khóa tính năng Assignments và Dead Man's Switch.",
       cta: 'Chọn gói Essentials',
+      features: viFullFeatures,
     },
     plus: {
-      name: 'Plus',
-      headline: 'Thêm không gian cho gia đình quản lý tài sản số lớn hơn.',
-      cta: 'Chọn gói Plus',
+      name: 'Yearly Plan',
+      badge: 'Best value · Save 20%',
+      headline: 'Đầy đủ tính năng gói Essentials trong trọn 1 năm.',
+      cta: 'Chọn gói Yearly Plan',
+      billingNote: 'thanh toán hằng năm',
+      features: viFullFeatures,
     },
   },
 }

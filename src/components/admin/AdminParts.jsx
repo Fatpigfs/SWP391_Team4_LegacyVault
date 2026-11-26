@@ -24,6 +24,7 @@ export function AdminLayout({ children }) {
     { to: adminPaths.audit, label: t.nav.audit, icon: 'shieldCheck' },
     { to: adminPaths.policies, label: t.nav.policies, icon: 'lock' },
     { to: adminPaths.integrations, label: t.nav.integrations, icon: 'layers' },
+    { to: adminPaths.payments, label: language === 'vi' ? 'Thanh toán SePay' : 'SePay Payments', icon: 'shieldCheck' },
   ]
 
   return (

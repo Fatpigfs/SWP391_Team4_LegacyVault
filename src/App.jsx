@@ -35,6 +35,7 @@ import AdminRolesPage from './pages/admin/AdminRolesPage.jsx'
 import AdminAuditPage from './pages/admin/AdminAuditPage.jsx'
 import AdminPoliciesPage from './pages/admin/AdminPoliciesPage.jsx'
 import AdminIntegrationsPage from './pages/admin/AdminIntegrationsPage.jsx'
+import AdminPaymentsPage from './pages/admin/AdminPaymentsPage.jsx'
 import VerifierQueuePage from './pages/verifier/VerifierQueuePage.jsx'
 import VerifierHistoryPage from './pages/verifier/VerifierHistoryPage.jsx'
 import VerifierSettingsPage from './pages/verifier/VerifierSettingsPage.jsx'
@@ -175,6 +176,7 @@ export default function App() {
           <Route path="audit" element={<AdminAuditPage />} />
           <Route path="policies" element={<AdminPoliciesPage />} />
           <Route path="integrations" element={<AdminIntegrationsPage />} />
+          <Route path="payments" element={<AdminPaymentsPage />} />
         </Route>
 
         {/* Flow 2: Vault Owner area. Every page inside needs the VAULT_OWNER role. */}

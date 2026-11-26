@@ -107,6 +107,10 @@
   line-height: 1.5;
 }
 
+.plan-card--selector .plan-card__features li.plan-card__feature--unsupported {
+  color: var(--color-placeholder);
+}
+
 .plan-card__feature-check {
   display: grid;
   width: 18px;

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import Button from '../components/Button.jsx'
 import Header from '../components/landing/Header.jsx'
 import Footer from '../components/landing/Footer.jsx'
-import BillingToggle from '../components/pricing/BillingToggle.jsx'
 import PlanCard from '../components/pricing/PlanCard.jsx'
 import { landingContent } from '../data/landingContent.js'
 import { pricingContent } from '../data/pricingContent.js'
@@ -16,7 +15,7 @@ export default function PricingPage() {
   const { ui, navLinks, footer } = landingContent[language]
   const content = pricingContent[language]
 
-  const [billing, setBilling] = useState('monthly')
+  const billing = 'monthly'
   const [plans, setPlans] = useState([])
   const [status, setStatus] = useState('loading') // 'loading' | 'ready' | 'error'
   const [attempt, setAttempt] = useState(0)
@@ -50,22 +49,6 @@ export default function PricingPage() {
           <div className="pricing-intro">
             <h1 className="pricing-intro__title">{content.title}</h1>
             <p className="pricing-intro__text">{content.description}</p>
-          </div>
-
-          <div className="card plan-controls">
-            <span className="badge">{content.controls.badge}</span>
-            <p id="billing-label" className="plan-controls__text">
-              {content.controls.text}
-            </p>
-            <BillingToggle
-              value={billing}
-              onChange={setBilling}
-              labelledBy="billing-label"
-              options={[
-                { value: 'monthly', label: content.controls.monthly },
-                { value: 'yearly', label: content.controls.yearly },
-              ]}
-            />
           </div>
 
           {status === 'loading' && (

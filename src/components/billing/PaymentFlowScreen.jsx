@@ -1,6 +1,15 @@
+import { useState } from 'react'
 import Button from '../Button.jsx'
 import Icon from '../Icon.jsx'
 import OwnerLayout from '../vault/OwnerLayout.jsx'
+import { IS_DEMO_MODE } from '../../services/apiClient.js'
+import {
+  formatPaymentMethodLabel,
+  formatReceiptAmount,
+  formatReceiptDate,
+  formatReceiptTransactionId,
+  readableCardBrand,
+} from '../../utils/receiptPdf.js'
 import '../../styles/billing-flow.css'
 
 const iconBase = '/assets/figma-billing'
@@ -46,12 +55,6 @@ function FormField({ label, children, className = '' }) {
       {children}
     </label>
   )
-}
-
-function readableBrand(brand = '') {
-  const normalized = String(brand).toLowerCase()
-  if (normalized === 'amex') return 'American Express'
-  return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Card'
 }
 
 function PaymentMethodsScreen({
@@ -105,7 +108,7 @@ function PaymentMethodsScreen({
                     <img src={`${iconBase}/credit-card.svg`} alt="" />
                   </span>
                   <span className="billing-methods-screen__method-copy">
-                    <strong>{readableBrand(method.brand)} •••• {method.lastFour}</strong>
+                    <strong>{readableCardBrand(method.brand)} •••• {method.lastFour}</strong>
                     <small>{copy.expires} {String(method.expiryMonth).padStart(2, '0')}/{method.expiryYear} · {method.cardholderName}</small>
                   </span>
                   {isManageMode ? (
@@ -339,7 +342,7 @@ function EditPaymentMethodScreen({
               <img src={`${iconBase}/credit-card.svg`} alt="" />
             </span>
             <span>
-              <strong>{readableBrand(method.brand)} •••• {method.lastFour}</strong>
+              <strong>{readableCardBrand(method.brand)} •••• {method.lastFour}</strong>
               <small>{copy.paymentCardholder}: {method.cardholderName}</small>
             </span>
           </div>
@@ -434,7 +437,7 @@ function CheckoutReviewScreen({
   error,
 }) {
   return (
-    <StandaloneFrame footer={{ secureLabel: copy.secureBilling, note: copy.demoOnlyNote }}>
+    <StandaloneFrame footer={{ secureLabel: copy.secureBilling }}>
       <section className="billing-flow__card billing-flow__card--review">
         <div className="billing-flow__title-group">
           <h1>{copy.reviewHeading}</h1>
@@ -489,22 +492,14 @@ function ResultScreen({
   language,
 }) {
   const transaction = outcome?.transaction
-  const amount = transaction?.amount == null
-    ? formattedPrice
-    : `${new Intl.NumberFormat(language === 'vi' ? 'vi-VN' : 'en-US', {
-      style: 'currency',
-      currency: transaction.currency || 'USD',
-    }).format(Number(transaction.amount))} ${transaction.currency || 'USD'}`
-  const transactionId = transaction?.transactionId
-    ? `LV-${transaction.transactionId.replace(/[^a-zA-Z0-9]/g, '').slice(-12).toUpperCase()}`
-    : '—'
-  const paymentLabel = method ? `${readableBrand(method.brand)} •••• ${method.lastFour}` : copy.noPaymentRequired
-  const dateText = transaction?.createdAt
-    ? new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', { dateStyle: 'long' }).format(new Date(transaction.createdAt))
-    : new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', { dateStyle: 'long' }).format(new Date())
+  const resolvedMethod = outcome?.method || method
+  const amount = formatReceiptAmount(transaction, formattedPrice, language)
+  const transactionId = formatReceiptTransactionId(transaction?.transactionId)
+  const paymentLabel = formatPaymentMethodLabel(resolvedMethod, copy, language === 'vi')
+  const dateText = formatReceiptDate(transaction?.createdAt, language)
 
   return (
-    <StandaloneFrame failed={!isSuccess} footer={{ secureLabel: copy.secureBilling, note: copy.demoOnlyNote }}>
+    <StandaloneFrame failed={!isSuccess} footer={{ secureLabel: copy.secureBilling }}>
       <section className={`billing-flow__card billing-flow__card--result${isSuccess ? '' : ' is-failed'}`} aria-live="polite">
         <span className={`billing-flow__result-icon${isSuccess ? '' : ' is-failed'}`} aria-hidden="true">
           {isSuccess ? <Icon name="check" size={22} /> : <img src={`${iconBase}/failure-alert.svg`} alt="" />}
@@ -543,7 +538,215 @@ function ResultScreen({
             <Button variant="secondary" onClick={onDifferentCard}>{copy.useDifferentCard}</Button>
           </div>
         )}
-        <p className="billing-flow__result-footnote">{isSuccess ? copy.demoSuccessNote : copy.notCharged}</p>
+        {!isSuccess && <p className="billing-flow__result-footnote">{copy.notCharged}</p>}
+      </section>
+    </StandaloneFrame>
+  )
+}
+
+function SepayQrPaymentScreen({
+  order,
+  remainingSeconds = 0,
+  planName,
+  billingCycle,
+  language,
+  busy,
+  error,
+  onRecreateOrder,
+  onCancelOrder,
+  onSimulateDemoPaid,
+}) {
+  const [copiedField, setCopiedField] = useState(null)
+  const isVi = language === 'vi'
+
+  if (!order) return null
+
+  const status = order.status || 'PENDING'
+  const isPending = status === 'PENDING' && remainingSeconds > 0
+  const isExpired = status === 'EXPIRED' || (status === 'PENDING' && remainingSeconds <= 0)
+  const isNeedsReview = status === 'NEEDS_REVIEW'
+
+  const minutes = String(Math.max(0, Math.floor(remainingSeconds / 60))).padStart(2, '0')
+  const seconds = String(Math.max(0, remainingSeconds % 60)).padStart(2, '0')
+
+  const formattedVnd = new Intl.NumberFormat('vi-VN', {
+    style: 'currency',
+    currency: order.currency || 'VND',
+  }).format(Number(order.amount || 0))
+
+  const requiredTransferText = order.transferContent || order.paymentCode
+
+  const handleCopy = async (key, text) => {
+    try {
+      await navigator.clipboard.writeText(String(text))
+      setCopiedField(key)
+      setTimeout(() => {
+        setCopiedField((current) => (current === key ? null : current))
+      }, 2000)
+    } catch {
+      // Fallback ignored
+    }
+  }
+
+  return (
+    <StandaloneFrame
+      footer={{
+        secureLabel: isVi ? 'Thanh toán tự động SePay · VietQR' : 'SePay Automated VietQR Payment',
+        note: isVi
+          ? 'Số tiền và nội dung chuyển khoản được đối soát tự động 24/7 qua Webhook SePay.'
+          : 'Transfer amount and payment code are automatically verified via SePay Webhook.',
+      }}
+    >
+      <section className="billing-flow__card billing-flow__card--sepay" aria-live="polite">
+        <div className="sepay-qr-header">
+          <div className="billing-flow__title-group">
+            <h1>{isVi ? 'Chuyển khoản Ngân hàng (VietQR)' : 'Bank Transfer (VietQR / SePay)'}</h1>
+            <p>
+              {isVi
+                ? `Gói ${planName} (${billingCycle === 'YEARLY' ? 'Hàng năm' : 'Hàng tháng'}) · Quét mã QR hoặc chuyển khoản đúng nội dung bên dưới.`
+                : `${planName} Plan (${billingCycle === 'YEARLY' ? 'Yearly' : 'Monthly'}) · Scan the QR code or transfer with the exact payment code below.`}
+            </p>
+          </div>
+
+          <div className={`sepay-qr-timer${isExpired ? ' is-expired' : ''}`}>
+            <span>{isExpired ? (isVi ? 'Đã hết hạn' : 'Expired') : (isVi ? 'Thời gian còn lại:' : 'Expires in:')}</span>
+            {!isExpired && <span className="sepay-qr-timer__clock">{minutes}:{seconds}</span>}
+          </div>
+        </div>
+
+        {isNeedsReview && (
+          <div className="sepay-notice sepay-notice--warning" role="alert">
+            <strong>{isVi ? 'Giao dịch đang chờ đối soát (NEEDS_REVIEW): ' : 'Payment under review (NEEDS_REVIEW): '}</strong>
+            {isVi
+              ? 'Hệ thống đã nhận được giao dịch chuyển khoản cho mã đơn này nhưng số tiền chênh lệch hoặc chuyển sau khi hết hạn. Quản trị viên sẽ kiểm tra và kích hoạt gói cho bạn.'
+              : 'A bank transfer was received for this code, but the amount differed or arrived after expiration. An administrator will review and activate your subscription.'}
+          </div>
+        )}
+
+        {isExpired && !isNeedsReview && (
+          <div className="sepay-notice sepay-notice--warning" role="alert">
+            <strong>{isVi ? 'Mã thanh toán đã hết hạn: ' : 'Payment session expired: '}</strong>
+            {isVi
+              ? 'Phiên thanh toán 15 phút đã kết thúc. Vui lòng bấm "Tạo mã QR mới" nếu bạn chưa chuyển khoản. Nếu bạn vừa chuyển khoản xong, hệ thống sẽ đưa đơn vào danh sách đối soát hỗ trợ.'
+              : 'This 15-minute payment session has expired. Please create a new QR code if you have not transferred yet.'}
+          </div>
+        )}
+
+        <div className="sepay-qr-grid">
+          <div className="sepay-qr-box">
+            <div className="sepay-qr-box__frame">
+              <img
+                src={order.qrCodeUrl}
+                alt={`VietQR ${order.bankName} ${order.paymentCode}`}
+              />
+            </div>
+            {isPending ? (
+              <div className="sepay-qr-box__polling">
+                <span className="sepay-qr-box__dot" aria-hidden="true" />
+                <span>{isVi ? 'Đang chờ nhận tiền tự động (3–5s)...' : 'Waiting for bank transfer (3–5s)...'}</span>
+              </div>
+            ) : (
+              <small>{isVi ? `Trạng thái: ${status}` : `Status: ${status}`}</small>
+            )}
+          </div>
+
+          <div className="sepay-transfer-details">
+            <div className="sepay-transfer-row">
+              <div className="sepay-transfer-row__info">
+                <span className="sepay-transfer-row__label">{isVi ? 'Ngân hàng thụ hưởng' : 'Beneficiary Bank'}</span>
+                <span className="sepay-transfer-row__value">{order.bankName || 'VietinBank'}</span>
+              </div>
+            </div>
+
+            <div className="sepay-transfer-row">
+              <div className="sepay-transfer-row__info">
+                <span className="sepay-transfer-row__label">{isVi ? 'Chủ tài khoản' : 'Account Holder'}</span>
+                <span className="sepay-transfer-row__value">{order.accountName || 'LEGACY VAULT'}</span>
+              </div>
+            </div>
+
+            <div className="sepay-transfer-row">
+              <div className="sepay-transfer-row__info">
+                <span className="sepay-transfer-row__label">{isVi ? 'Số tài khoản' : 'Account Number'}</span>
+                <span className="sepay-transfer-row__value">{order.accountNumber}</span>
+              </div>
+              <button
+                type="button"
+                className={`sepay-copy-btn${copiedField === 'acc' ? ' is-copied' : ''}`}
+                onClick={() => handleCopy('acc', order.accountNumber)}
+              >
+                {copiedField === 'acc' ? (isVi ? 'Đã chép ✓' : 'Copied ✓') : (isVi ? 'Sao chép' : 'Copy')}
+              </button>
+            </div>
+
+            <div className="sepay-transfer-row">
+              <div className="sepay-transfer-row__info">
+                <span className="sepay-transfer-row__label">{isVi ? 'Số tiền cần chuyển' : 'Transfer Amount'}</span>
+                <span className="sepay-transfer-row__value sepay-transfer-row__value--amount">{formattedVnd}</span>
+              </div>
+              <button
+                type="button"
+                className={`sepay-copy-btn${copiedField === 'amount' ? ' is-copied' : ''}`}
+                onClick={() => handleCopy('amount', Math.round(Number(order.amount || 0)))}
+              >
+                {copiedField === 'amount' ? (isVi ? 'Đã chép ✓' : 'Copied ✓') : (isVi ? 'Sao chép số tiền' : 'Copy Amount')}
+              </button>
+            </div>
+
+            <div className="sepay-transfer-row">
+              <div className="sepay-transfer-row__info">
+                <span className="sepay-transfer-row__label">{isVi ? 'Nội dung chuyển khoản (Bắt buộc)' : 'Transfer Content (Required)'}</span>
+                <div>
+                  <span className="sepay-transfer-row__value--code">{requiredTransferText}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`sepay-copy-btn${copiedField === 'code' ? ' is-copied' : ''}`}
+                onClick={() => handleCopy('code', requiredTransferText)}
+              >
+                {copiedField === 'code' ? (isVi ? 'Đã chép ✓' : 'Copied ✓') : (isVi ? 'Sao chép mã' : 'Copy Code')}
+              </button>
+            </div>
+
+            <div className="sepay-notice">
+              {isVi ? (
+                <>
+                  <strong>Lưu ý quan trọng:</strong> Khi quét mã VietQR bằng App Ngân hàng, số tiền{' '}
+                  <strong>{formattedVnd}</strong> và nội dung <strong>{requiredTransferText}</strong> sẽ được điền tự động. Vui lòng{' '}
+                  <strong>không sửa nội dung chuyển khoản</strong> để hệ thống tự động kích hoạt gói ngay lập tức.
+                </>
+              ) : (
+                <>
+                  <strong>Important:</strong> Scanning the VietQR code automatically fills in{' '}
+                  <strong>{formattedVnd}</strong> and payment content <strong>{requiredTransferText}</strong>. Please keep the transfer content unchanged for instant activation.
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <BillingError error={error} />
+
+        <div className="sepay-actions">
+          <div className="sepay-actions__left">
+            <Button variant="secondary" type="button" onClick={onCancelOrder} disabled={busy}>
+              {isVi ? '← Quay lại chọn gói' : '← Back to plans'}
+            </Button>
+          </div>
+          <div className="sepay-actions__right">
+            {IS_DEMO_MODE && isPending && onSimulateDemoPaid && (
+              <Button variant="secondary" type="button" onClick={onSimulateDemoPaid} disabled={busy}>
+                {isVi ? '⚡ Mô phỏng Webhook SePay' : '⚡ Simulate SePay Webhook'}
+              </Button>
+            )}
+            {isExpired && (
+              <Button type="button" onClick={onRecreateOrder} disabled={busy}>
+                {busy ? (isVi ? 'Đang tạo...' : 'Creating...') : (isVi ? 'Tạo mã QR mới' : 'Generate New QR')}
+              </Button>
+            )}
+          </div>
+        </div>
       </section>
     </StandaloneFrame>
   )
@@ -551,6 +754,7 @@ function ResultScreen({
 
 export default function PaymentFlowScreen(props) {
   let screen = null
+  if (props.step === 'sepay-qr') screen = <SepayQrPaymentScreen {...props} />
   if (props.step === 'methods') screen = <PaymentMethodsScreen {...props} />
   if (props.step === 'add-card') screen = <AddPaymentMethodScreen {...props} />
   if (props.step === 'edit-card') screen = <EditPaymentMethodScreen {...props} />

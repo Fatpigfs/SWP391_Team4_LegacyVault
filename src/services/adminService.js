@@ -224,3 +224,172 @@ export async function setIntegration(user, id, enabled) {
 }
 
 export const resetAllDemoData = (user) => mockAdminResetDemo(user)
+
+let demoUnmatchedState = {
+  transactions: [
+    {
+      transactionId: 'demo-sepay-tx-101',
+      sepayId: 904512,
+      orderId: null,
+      userId: null,
+      planId: null,
+      billingCycle: null,
+      amount: 199000,
+      currency: 'VND',
+      status: 'PENDING_REVIEW',
+      matchStatus: 'UNMATCHED',
+      extractedPaymentCode: null,
+      bankGateway: 'VietinBank',
+      accountNumber: '101234567890',
+      transferContent: 'NGUYEN VAN A chuyen tien nang cap goi plus',
+      referenceCode: 'FT2632891021',
+      transactionDate: new Date().toISOString(),
+      rawPayload: JSON.stringify({
+        id: 904512,
+        gateway: 'VietinBank',
+        transferType: 'in',
+        transferAmount: 199000,
+        content: 'NGUYEN VAN A chuyen tien nang cap goi plus',
+      }, null, 2),
+      failureCode: 'NO_PAYMENT_CODE',
+      failureMessage: 'No payment code found in transfer content.',
+      createdAt: new Date().toISOString(),
+    },
+    {
+      transactionId: 'demo-sepay-tx-102',
+      sepayId: 904513,
+      orderId: 'demo-order-review-1',
+      userId: 'user-owner-1',
+      planId: 'essentials',
+      billingCycle: 'MONTHLY',
+      amount: 90000,
+      currency: 'VND',
+      status: 'PENDING_REVIEW',
+      matchStatus: 'AMOUNT_MISMATCH',
+      extractedPaymentCode: 'LV8K9P2M4X',
+      bankGateway: 'VietinBank',
+      accountNumber: '101234567890',
+      transferContent: 'LV8K9P2M4X chuyen khoan',
+      referenceCode: 'FT2632891055',
+      transactionDate: new Date().toISOString(),
+      rawPayload: JSON.stringify({
+        id: 904513,
+        gateway: 'VietinBank',
+        transferType: 'in',
+        transferAmount: 90000,
+        content: 'LV8K9P2M4X chuyen khoan',
+      }, null, 2),
+      failureCode: 'AMOUNT_MISMATCH',
+      failureMessage: 'Expected 99000 VND but received 90000 VND.',
+      createdAt: new Date().toISOString(),
+    },
+  ],
+  reviewOrders: [
+    {
+      orderId: 'demo-order-review-1',
+      userId: 'user-owner-1',
+      planId: 'essentials',
+      billingCycle: 'MONTHLY',
+      amount: 99000,
+      currency: 'VND',
+      paymentCode: 'LV8K9P2M4X',
+      status: 'NEEDS_REVIEW',
+      reviewReason: 'AMOUNT_MISMATCH',
+      bankName: 'VietinBank',
+      accountNumber: '101234567890',
+      accountName: 'LEGACY VAULT',
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      createdAt: new Date().toISOString(),
+    },
+  ],
+}
+
+export async function getAdminPaymentOverview() {
+  if (IS_DEMO_MODE) {
+    return {
+      totalRevenueVnd: 12000,
+      essentialsRevenueVnd: 2000,
+      yearlyPlanRevenueVnd: 10000,
+      totalSucceededCount: 2,
+      unmatchedReviewCount: demoUnmatchedState.transactions.length,
+      succeededTransactions: [
+        {
+          transactionId: 'demo-sepay-paid-1',
+          sepayId: 904600,
+          orderId: 'demo-order-paid-1',
+          userId: 'user-owner-1',
+          userFullName: 'Lê Lâm Sinh',
+          userEmail: 'sinhleed12@gmail.com',
+          planId: 'plus',
+          billingCycle: 'YEARLY',
+          amount: 10000,
+          currency: 'VND',
+          status: 'SUCCEEDED',
+          matchStatus: 'MATCHED',
+          extractedPaymentCode: 'LVPKVUVD86',
+          bankGateway: 'VietinBank',
+          accountNumber: '109888879602',
+          transferContent: 'SEVQR LVPKVUVD86',
+          referenceCode: 'FT26330001',
+          transactionDate: new Date().toISOString(),
+          rawPayload: null,
+          createdAt: new Date().toISOString(),
+        },
+        {
+          transactionId: 'demo-sepay-paid-2',
+          sepayId: 904599,
+          orderId: 'demo-order-paid-2',
+          userId: 'user-owner-2',
+          userFullName: 'Nguyễn Minh Anh',
+          userEmail: 'minhanh@example.com',
+          planId: 'essentials',
+          billingCycle: 'MONTHLY',
+          amount: 2000,
+          currency: 'VND',
+          status: 'SUCCEEDED',
+          matchStatus: 'MATCHED',
+          extractedPaymentCode: 'LV43K2TYH8',
+          bankGateway: 'VietinBank',
+          accountNumber: '109888879602',
+          transferContent: 'SEVQR LV43K2TYH8',
+          referenceCode: 'FT26330000',
+          transactionDate: new Date().toISOString(),
+          rawPayload: null,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    }
+  }
+  return apiFetch('/admin/payments/overview')
+}
+
+export async function listUnmatchedPayments({ page = 0, size = 20 } = {}) {
+  if (IS_DEMO_MODE) {
+    return {
+      transactions: [...demoUnmatchedState.transactions],
+      reviewOrders: [...demoUnmatchedState.reviewOrders],
+      page,
+      size,
+      totalTransactions: demoUnmatchedState.transactions.length,
+      totalReviewOrders: demoUnmatchedState.reviewOrders.length,
+    }
+  }
+  const params = new URLSearchParams({ page: String(page), size: String(size) })
+  return apiFetch(`/admin/payments/unmatched?${params}`)
+}
+
+export async function assignUnmatchedPayment(transactionId, { orderId, note }) {
+  if (IS_DEMO_MODE) {
+    demoUnmatchedState = {
+      transactions: demoUnmatchedState.transactions.filter((tx) => tx.transactionId !== transactionId),
+      reviewOrders: demoUnmatchedState.reviewOrders.map((o) =>
+        o.orderId === orderId ? { ...o, status: 'PAID', paidAt: new Date().toISOString() } : o
+      ),
+    }
+    return { orderId, status: 'PAID', note }
+  }
+  return apiFetch(`/admin/payments/${encodeURIComponent(transactionId)}/assign`, {
+    method: 'POST',
+    body: { orderId, note },
+  })
+}

@@ -54,7 +54,14 @@ function cameraErrorMessage(error, copy) {
   return error?.message || copy.cameraUnavailable
 }
 
-export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificationStateChange }) {
+export default function BeneficiaryFaceVerification({
+  caseRef,
+  copy,
+  onVerificationStateChange,
+  flowMode = 'verify',
+  externalOpenRequest = 0,
+}) {
+  const isEnrollmentFlow = flowMode === 'enroll'
   const videoRef = useRef(null)
   const dialogRef = useRef(null)
   const streamRef = useRef(null)
@@ -67,7 +74,7 @@ export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificat
   const [statusLoading, setStatusLoading] = useState(true)
   const [statusError, setStatusError] = useState('')
   const [enrolled, setEnrolled] = useState(false)
-  const [mode, setMode] = useState('enroll')
+  const [mode, setMode] = useState(isEnrollmentFlow ? 'enroll' : 'verify')
   const [verified, setVerified] = useState(false)
   const [consent, setConsent] = useState(false)
   const [starting, setStarting] = useState(false)
@@ -104,6 +111,30 @@ export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificat
   useEffect(() => {
     let active = true
 
+    if (isEnrollmentFlow) {
+      getBeneficiaryFaceEnrollmentApi()
+        .then((enrollment) => {
+          if (!active) return
+          const hasReference = Boolean(enrollment?.enrolled)
+          setEnrolled(hasReference)
+          setMode('enroll')
+          setVerified(hasReference)
+          setDialogOpen(!hasReference)
+          setMessage(hasReference ? (copy.dashboardEnrolledText || copy.enrollmentSaved) : copy.enrollmentIntro)
+          onStatusChangeRef.current?.(hasReference)
+        })
+        .catch((error) => {
+          if (!active) return
+          setStatusError(error?.message || copy.statusFailure)
+          onStatusChangeRef.current?.(false)
+        })
+        .finally(() => {
+          if (active) setStatusLoading(false)
+        })
+
+      return () => { active = false }
+    }
+
     Promise.all([
       getBeneficiaryFaceEnrollmentApi(caseRef),
       getBeneficiaryKycStatusApi(caseRef),
@@ -112,10 +143,10 @@ export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificat
       const hasReference = Boolean(enrollment?.enrolled)
       const passed = String(kyc?.biometric_facial_verification_status || '').toUpperCase() === 'VERIFIED'
       setEnrolled(hasReference)
-      setMode(hasReference ? 'verify' : 'enroll')
+      setMode('verify')
       setVerified(passed)
-      setDialogOpen(!passed)
-      setMessage(passed ? copy.alreadyVerified : hasReference ? copy.enrolledNeedsScan : copy.enrollmentIntro)
+      setDialogOpen(!passed && hasReference)
+      setMessage(passed ? copy.alreadyVerified : hasReference ? copy.enrolledNeedsScan : (copy.dashboardRequiredNote || copy.enrollmentRequired))
       onStatusChangeRef.current?.(passed)
     }).catch((error) => {
       if (!active) return
@@ -126,7 +157,13 @@ export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificat
     })
 
     return () => { active = false }
-  }, [caseRef, copy, statusRetry])
+  }, [caseRef, copy, isEnrollmentFlow, statusRetry])
+
+  useEffect(() => {
+    if (externalOpenRequest > 0 && isEnrollmentFlow && !enrolled && !statusLoading) {
+      setDialogOpen(true)
+    }
+  }, [externalOpenRequest, isEnrollmentFlow, enrolled, statusLoading])
 
   useEffect(() => () => stopStream(streamRef, videoRef), [])
 
@@ -249,9 +286,8 @@ export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificat
       setBusy(false)
       if (error?.status === 409) {
         setEnrolled(false)
-        setMode('enroll')
-        setFailure('')
-        setMessage(copy.enrollmentIntro)
+        setFailure(copy.dashboardRequiredNote || copy.enrollmentRequired)
+        setMessage('')
         return
       }
       setFailure(error?.message || copy.sessionFailure)
@@ -325,14 +361,32 @@ export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificat
         }, caseRef)
         if (!response?.enrolled) throw new Error(copy.enrollmentFailure)
         setEnrolled(true)
-        setMode('verify')
         setConsent(false)
         setEnrollmentSaved(true)
-        setMessage(copy.enrollmentSaved)
+        setMessage(copy.dashboardEnrolledText || copy.enrollmentSaved)
         stopStream(streamRef, videoRef)
         setCameraActive(false)
-        onStatusChangeRef.current?.(false)
+        if (isEnrollmentFlow) {
+          setVerified(true)
+          setDialogOpen(false)
+          onStatusChangeRef.current?.(true)
+        } else {
+          setMode('verify')
+          onStatusChangeRef.current?.(false)
+        }
       } catch (error) {
+        if (error?.status === 409 && isEnrollmentFlow) {
+          setEnrolled(true)
+          setVerified(true)
+          setConsent(false)
+          setEnrollmentSaved(true)
+          setMessage(copy.dashboardEnrolledText || copy.enrollmentSaved)
+          stopStream(streamRef, videoRef)
+          setCameraActive(false)
+          setDialogOpen(false)
+          onStatusChangeRef.current?.(true)
+          return
+        }
         setFailure(error?.message || copy.enrollmentFailure)
         setMessage('')
       } finally {
@@ -418,7 +472,10 @@ export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificat
         ? copy.holdStill
         : ''
 
-  const enrollmentMode = mode === 'enroll' && !verified
+  const enrollmentMode = isEnrollmentFlow && !verified
+  const headerTitle = isEnrollmentFlow ? copy.enrollmentTitle : copy.title
+  const headerDescription = isEnrollmentFlow ? copy.enrollmentDescription : copy.description
+  const passedBadgeLabel = isEnrollmentFlow ? (copy.enrolledBadge || copy.passedBadge) : copy.passedBadge
   const title = enrollmentMode ? copy.enrollmentTitle : copy.title
   const description = enrollmentMode ? copy.enrollmentDescription : copy.description
   const body = !verified && (
@@ -519,11 +576,11 @@ export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificat
       <header className="flow6-face__header">
         <span className="flow6-face__icon"><Icon name="shieldCheck" size={18} /></span>
         <div>
-          <h3 id="flow6-face-title" className="section-title">{copy.title}</h3>
-          <p className="page-text">{copy.description}</p>
+          <h3 id="flow6-face-title" className="section-title">{headerTitle}</h3>
+          <p className="page-text">{headerDescription}</p>
         </div>
         <span className={`handover-status ${verified ? 'handover-status--success' : 'handover-status--warning'}`}>
-          <span className="handover-status__dot" />{verified ? copy.passedBadge : copy.requiredBadge}
+          <span className="handover-status__dot" />{verified ? passedBadgeLabel : copy.requiredBadge}
         </span>
       </header>
 
@@ -548,21 +605,39 @@ export default function BeneficiaryFaceVerification({ caseRef, copy, onVerificat
 
       {!statusLoading && !statusError && verified && (
         <div className="flow6-face__result flow6-face__result--success" role="status">
-          <strong><Icon name="check" size={15} /> {copy.scanPassed}</strong>
-          <p>{copy.alreadyVerified}</p>
-          <Button variant="secondary" onClick={startOver}>{copy.scanAgain}</Button>
+          <strong><Icon name="check" size={15} /> {isEnrollmentFlow ? copy.enrollmentSaved : copy.scanPassed}</strong>
+          <p>{isEnrollmentFlow ? (copy.dashboardEnrolledText || copy.enrollmentNext) : copy.alreadyVerified}</p>
+          {!isEnrollmentFlow && (
+            <Button variant="secondary" onClick={startOver}>{copy.scanAgain}</Button>
+          )}
         </div>
       )}
 
       {!statusLoading && !statusError && !verified && (
         <div className="flow6-face__summary">
           <div className="flow6-face__summary-copy">
-            <strong>{enrollmentMode ? copy.enrollmentTitle : copy.title}</strong>
-            <p role="status">{enrollmentMode ? copy.enrollmentIntro : copy.enrolledNeedsScan}</p>
+            <strong>{isEnrollmentFlow ? copy.enrollmentTitle : copy.title}</strong>
+            <p role="status">
+              {isEnrollmentFlow
+                ? copy.enrollmentIntro
+                : enrolled
+                  ? copy.enrolledNeedsScan
+                  : (copy.dashboardRequiredNote || copy.enrollmentRequired)}
+            </p>
           </div>
-          <Button onClick={() => setDialogOpen(true)}>
-            {enrollmentMode ? copy.startEnrollment : copy.startCheck}
-          </Button>
+          {isEnrollmentFlow ? (
+            <Button onClick={() => setDialogOpen(true)}>
+              {copy.startEnrollment}
+            </Button>
+          ) : enrolled ? (
+            <Button onClick={() => setDialogOpen(true)}>
+              {copy.startCheck}
+            </Button>
+          ) : (
+            <Button to="/dashboard/beneficiary">
+              {copy.goToDashboardToEnroll || copy.startEnrollment}
+            </Button>
+          )}
         </div>
       )}
 

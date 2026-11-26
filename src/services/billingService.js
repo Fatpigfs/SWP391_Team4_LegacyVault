@@ -50,6 +50,7 @@ function makeDemoState() {
       paymentMethodLastFour: '4242',
       createdAt: now.toISOString(),
     }],
+    orders: [],
   }
 }
 
@@ -261,4 +262,167 @@ export function listTransactions({ page = 0, size = 20 } = {}) {
   }
   const params = new URLSearchParams({ page: String(page), size: String(size) })
   return apiFetch(`/billing/transactions?${params}`)
+}
+
+const DEMO_VND_PRICES = {
+  essentials: { MONTHLY: 2000, YEARLY: 2000 },
+  plus: { MONTHLY: 10000, YEARLY: 10000 },
+}
+
+const DEMO_DURATION_SECONDS = {
+  essentials: 180,
+  plus: 300,
+}
+
+function makeDemoPaymentCode() {
+  const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+  let suffix = ''
+  for (let i = 0; i < 8; i += 1) {
+    suffix += chars.charAt(Math.floor(Math.random() * chars.length))
+  }
+  return `LV${suffix}`
+}
+
+export function createPaymentOrder({ planId, billingCycle }) {
+  if (!IS_DEMO_MODE) {
+    return apiFetch('/billing/orders', {
+      method: 'POST',
+      body: { planId, billingCycle },
+    })
+  }
+
+  const state = getDemoState()
+  const now = new Date()
+  const expiresAt = new Date(now.getTime() + 15 * 60 * 1000)
+  const normalizedCycle = String(billingCycle || 'MONTHLY').toUpperCase()
+  const amount = DEMO_VND_PRICES[planId]?.[normalizedCycle] || 99000
+  const paymentCode = makeDemoPaymentCode()
+  const bankName = 'VietinBank'
+  const transferContent = `SEVQR ${paymentCode}`
+  const accountNumber = '101234567890'
+  const accountName = 'LEGACY VAULT'
+  const qrCodeUrl = `https://qr.sepay.vn/img?acc=${encodeURIComponent(accountNumber)}&bank=${encodeURIComponent(bankName)}&amount=${amount}&des=${encodeURIComponent(transferContent)}&template=compact`
+
+  const order = {
+    orderId: makeId('demo-order'),
+    userId: 'demo-owner',
+    planId,
+    billingCycle: normalizedCycle,
+    amount,
+    currency: 'VND',
+    paymentCode,
+    transferContent,
+    status: 'PENDING',
+    reviewReason: null,
+    bankName,
+    accountNumber,
+    accountName,
+    qrCodeUrl,
+    expiresAt: expiresAt.toISOString(),
+    paidAt: null,
+    createdAt: now.toISOString(),
+    serverTime: now.toISOString(),
+    subscription: { ...state.subscription },
+  }
+  state.orders = [order, ...(state.orders || [])]
+  saveDemoState(state)
+  return Promise.resolve({ ...order })
+}
+
+export function getPaymentOrderStatus(orderId) {
+  if (!IS_DEMO_MODE) {
+    return apiFetch(`/billing/orders/${encodeURIComponent(orderId)}/payment-status`)
+  }
+
+  const state = getDemoState()
+  const orders = state.orders || []
+  const order = orders.find((item) => item.orderId === orderId)
+  if (!order) return Promise.reject(new Error('Payment order not found.'))
+
+  const now = new Date()
+  if (order.status === 'PENDING' && new Date(order.expiresAt) <= now) {
+    order.status = 'EXPIRED'
+    saveDemoState(state)
+  }
+
+  return Promise.resolve({
+    ...order,
+    serverTime: now.toISOString(),
+    subscription: { ...state.subscription },
+  })
+}
+
+export function cancelPaymentOrder(orderId) {
+  if (!IS_DEMO_MODE) {
+    return apiFetch(`/billing/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: 'POST',
+    })
+  }
+
+  const state = getDemoState()
+  const order = (state.orders || []).find((item) => item.orderId === orderId)
+  if (!order) return Promise.reject(new Error('Payment order not found.'))
+  if (order.status === 'PENDING') {
+    order.status = 'CANCELLED'
+    saveDemoState(state)
+  }
+  return Promise.resolve({
+    ...order,
+    serverTime: new Date().toISOString(),
+    subscription: { ...state.subscription },
+  })
+}
+
+export function simulateDemoSepayWebhook(orderId) {
+  const state = getDemoState()
+  const order = (state.orders || []).find((item) => item.orderId === orderId)
+  if (!order) return Promise.reject(new Error('Payment order not found.'))
+
+  const now = new Date()
+  const existing = state.subscription
+  const existingEndMs = existing?.currentPeriodEndsAt ? new Date(existing.currentPeriodEndsAt).getTime() : 0
+  const hasRemainingPaid = existing
+    && ['essentials', 'plus'].includes(existing.planId)
+    && existing.status === 'ACTIVE'
+    && existingEndMs > now.getTime()
+
+  const addedSeconds = DEMO_DURATION_SECONDS[order.planId] || 180
+  const baseMs = hasRemainingPaid ? existingEndMs : now.getTime()
+  const periodEnd = new Date(baseMs + addedSeconds * 1000)
+  const becomesYearly = order.planId === 'plus' || (hasRemainingPaid && existing.planId === 'plus')
+
+  order.status = 'PAID'
+  order.paidAt = now.toISOString()
+
+  state.subscription = {
+    planId: becomesYearly ? 'plus' : 'essentials',
+    billingCycle: becomesYearly ? 'YEARLY' : 'MONTHLY',
+    status: 'ACTIVE',
+    startedAt: hasRemainingPaid && existing.startedAt ? existing.startedAt : now.toISOString(),
+    currentPeriodEndsAt: periodEnd.toISOString(),
+    gracePeriodEndsAt: null,
+    autoRenew: false,
+  }
+
+  state.transactions.unshift({
+    transactionId: makeId('sepay-tx'),
+    planId: order.planId,
+    billingCycle: order.billingCycle,
+    amount: order.amount,
+    currency: order.currency,
+    status: 'SUCCEEDED',
+    providerReference: order.paymentCode,
+    failureCode: null,
+    failureMessage: null,
+    paymentMethodBrand: order.bankName,
+    paymentMethodLastFour: String(order.accountNumber).slice(-4),
+    createdAt: now.toISOString(),
+  })
+
+  saveDemoState(state)
+  return Promise.resolve({
+    ...order,
+    serverTime: now.toISOString(),
+    subscription: { ...state.subscription },
+  })
 }

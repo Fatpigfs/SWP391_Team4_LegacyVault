@@ -31,7 +31,7 @@ const mockPlans = [
     id: 'plus',
     recommended: true,
     currency: 'USD',
-    price: { monthly: 8.99, yearly: 89 },
+    price: { monthly: 8.99, yearly: 47 },
     limits: { collections: 20, records: 250, trustedContacts: 10, attachmentsPerRecord: 25 },
   },
 ]
