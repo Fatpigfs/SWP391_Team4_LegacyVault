@@ -33,12 +33,29 @@ function formatCompactVnd(amount) {
   const num = Number(amount || 0)
   if (num === 0) return '0 ₫'
   if (num >= 1_000_000) {
-    return `${(num / 1_000_000).toFixed(num % 1_000_000 === 0 ? 0 : 1)}tr`
+    const m = num / 1_000_000
+    return `${Number.isInteger(m) ? m : m.toFixed(1).replace(/\.0$/, '')}tr`
   }
   if (num >= 1_000) {
-    return `${Math.round(num / 1_000)}k`
+    const k = num / 1_000
+    return `${Number.isInteger(k) ? k : k.toFixed(1).replace(/\.0$/, '')}k`
   }
   return `${num} ₫`
+}
+
+const PLOT_HEIGHT_PX = 168
+
+function computeNiceYMax(rawMax) {
+  if (!rawMax || rawMax <= 0) return 10000
+  const rawStep = rawMax / 4
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep))
+  const residual = rawStep / magnitude
+  let niceMultiplier = 1
+  if (residual > 5) niceMultiplier = 10
+  else if (residual > 2.5) niceMultiplier = 5
+  else if (residual > 2) niceMultiplier = 2.5
+  else if (residual > 1) niceMultiplier = 2
+  return niceMultiplier * magnitude * 4
 }
 
 function formatDateTime(value, language) {
@@ -82,7 +99,7 @@ function getMatchLabel(matchStatus, isVi) {
   if (matchStatus === 'MANUAL_ASSIGNED') {
     return isVi ? 'Gán thủ công' : 'Manual Assigned'
   }
-  return isVi ? 'Khớp tự động' : 'Auto Matched'
+  return isVi ? 'Thành công' : 'Success'
 }
 
 const EMPTY_LIST = []
@@ -534,8 +551,14 @@ export default function AdminPaymentsPage() {
     }
   }
 
-  const yMax = analytics.maxBucketTotal > 0 ? analytics.maxBucketTotal : 10000
-  const yMid = Math.round(yMax / 2)
+  const yMax = computeNiceYMax(analytics.maxBucketTotal)
+  const yTicks = [
+    { pct: 0, value: yMax },
+    { pct: 25, value: Math.round(yMax * 0.75) },
+    { pct: 50, value: Math.round(yMax * 0.5) },
+    { pct: 75, value: Math.round(yMax * 0.25) },
+    { pct: 100, value: 0 },
+  ]
 
   return (
     <AdminLayout>
@@ -553,31 +576,6 @@ export default function AdminPaymentsPage() {
         <Button variant="secondary" onClick={reload} disabled={busy}>
           {isVi ? 'Làm mới' : 'Refresh'}
         </Button>
-      </div>
-
-      <div className="segmented" role="tablist" aria-label="SePay Admin Tabs">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'overview'}
-          className={activeTab === 'overview' ? 'is-active' : ''}
-          onClick={() => setActiveTab('overview')}
-        >
-          {isVi
-            ? `Doanh thu & Lịch sử giao dịch (${succeededTransactions.length})`
-            : `Revenue & Transaction History (${succeededTransactions.length})`}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'reconcile'}
-          className={activeTab === 'reconcile' ? 'is-active' : ''}
-          onClick={() => setActiveTab('reconcile')}
-        >
-          {isVi
-            ? `Đối soát giao dịch lệch (${unmatchedCount})`
-            : `Discrepant Reconciliation (${unmatchedCount})`}
-        </button>
       </div>
 
       {message && <FormAlert tone={message.tone}>{message.text}</FormAlert>}
@@ -803,25 +801,55 @@ export default function AdminPaymentsPage() {
 
               <div className="revenue-chart-stage">
                 <div className="revenue-chart-yaxis" aria-hidden="true">
-                  <span>{formatCompactVnd(yMax)}</span>
-                  <span>{formatCompactVnd(yMid)}</span>
-                  <span>0 ₫</span>
+                  {yTicks.map((tick) => (
+                    <span
+                      key={tick.pct}
+                      className="revenue-chart-yaxis__tick"
+                      style={{ top: `${tick.pct}%` }}
+                    >
+                      {formatCompactVnd(tick.value)}
+                    </span>
+                  ))}
                 </div>
 
                 <div className="revenue-bars-scroll">
-                  <div className="revenue-bars">
-                    {analytics.buckets.map((bucket) => {
-                      const totalHeightPct =
-                        bucket.total > 0 ? Math.max(8, Math.round((bucket.total / yMax) * 100)) : 2
+                  <div
+                    className="revenue-bars"
+                    style={{ '--bucket-count': analytics.buckets.length }}
+                  >
+                    <div className="revenue-bars-gridlines" aria-hidden="true">
+                      {yTicks.map((tick) => (
+                        <span
+                          key={tick.pct}
+                          className={`revenue-bars-gridline${tick.pct === 100 ? ' revenue-bars-gridline--base' : ''}`}
+                          style={{ top: `${tick.pct}%` }}
+                        />
+                      ))}
+                    </div>
+
+                    {analytics.buckets.map((bucket, idx) => {
+                      const totalPx =
+                        bucket.total > 0
+                          ? Math.max(3, Math.round((bucket.total / yMax) * PLOT_HEIGHT_PX))
+                          : 0
                       const essHeightPx =
                         bucket.total > 0
-                          ? Math.round((bucket.essentials / bucket.total) * ((totalHeightPct * 150) / 100))
+                          ? Math.round((bucket.essentials / bucket.total) * totalPx)
                           : 0
                       const plusHeightPx =
-                        bucket.total > 0
-                          ? Math.max(0, Math.round((totalHeightPct * 150) / 100) - essHeightPx)
-                          : 0
+                        bucket.total > 0 ? Math.max(0, totalPx - essHeightPx) : 0
                       const clickable = Boolean(bucket.drillDate || bucket.drillMonth)
+                      const totalBuckets = analytics.buckets.length
+                      const alignMod =
+                        idx <= 1
+                          ? ' revenue-bar-tooltip--start'
+                          : idx >= totalBuckets - 2
+                            ? ' revenue-bar-tooltip--end'
+                            : ''
+                      const tooltipBottomPx = Math.min(
+                        PLOT_HEIGHT_PX + 6,
+                        bucket.total > 0 ? totalPx + 6 : 8
+                      )
 
                       return (
                         <button
@@ -831,27 +859,39 @@ export default function AdminPaymentsPage() {
                           onClick={() => clickable && handleBarClick(bucket)}
                           aria-label={`${bucket.fullLabel}: ${formatVnd(bucket.total)}`}
                         >
-                          <span className="revenue-bar-tooltip">
-                            {bucket.fullLabel}: {formatVnd(bucket.total)} ({bucket.count} GD)
-                          </span>
-                          <span
-                            className="revenue-bar-stack"
-                            style={{
-                              height: bucket.total > 0 ? `${Math.max(10, essHeightPx + plusHeightPx)}px` : '4px',
-                            }}
-                          >
-                            {essHeightPx > 0 && (
-                              <span
-                                className="revenue-bar-seg--essentials"
-                                style={{ height: `${essHeightPx}px` }}
-                              />
-                            )}
-                            {plusHeightPx > 0 && (
-                              <span
-                                className="revenue-bar-seg--plus"
-                                style={{ height: `${plusHeightPx}px` }}
-                              />
-                            )}
+                          <span className="revenue-bar-plot-cell">
+                            <span
+                              className={`revenue-bar-tooltip${alignMod}`}
+                              style={{ bottom: `${tooltipBottomPx}px` }}
+                            >
+                              <span>
+                                {bucket.fullLabel}: {formatVnd(bucket.total)}
+                              </span>
+                              <span className="revenue-bar-tooltip__sub">
+                                {isVi
+                                  ? `${bucket.count} giao dịch · Essentials ${formatVnd(bucket.essentials)} · Yearly ${formatVnd(bucket.plus)}`
+                                  : `${bucket.count} tx · Essentials ${formatVnd(bucket.essentials)} · Yearly ${formatVnd(bucket.plus)}`}
+                              </span>
+                            </span>
+                            <span
+                              className="revenue-bar-stack"
+                              style={{
+                                height: bucket.total > 0 ? `${totalPx}px` : '2px',
+                              }}
+                            >
+                              {essHeightPx > 0 && (
+                                <span
+                                  className="revenue-bar-seg--essentials"
+                                  style={{ height: `${essHeightPx}px` }}
+                                />
+                              )}
+                              {plusHeightPx > 0 && (
+                                <span
+                                  className="revenue-bar-seg--plus"
+                                  style={{ height: `${plusHeightPx}px` }}
+                                />
+                              )}
+                            </span>
                           </span>
                           <span className="revenue-bar-label">{bucket.label || '\u00A0'}</span>
                         </button>
@@ -954,12 +994,11 @@ export default function AdminPaymentsPage() {
 
           {/* Global Multi-Column Search + Plan Filter */}
           <form
-            className="card admin-filters"
-            style={{ marginTop: 0 }}
+            className="card revenue-search-bar"
             onSubmit={(e) => e.preventDefault()}
             aria-label="Transaction history search"
           >
-            <label className="admin-filter" style={{ gridColumn: 'span 2' }}>
+            <label className="admin-filter">
               <span>
                 {isVi
                   ? 'Tìm kiếm toàn bảng (Họ tên, Email, Mã LV..., SePay ID, Gói, Số tiền, Nội dung CK...)'
@@ -991,7 +1030,7 @@ export default function AdminPaymentsPage() {
             </label>
             <button
               type="button"
-              className="btn btn-link btn-sm"
+              className="revenue-clear-btn"
               onClick={() => {
                 setHistorySearch('')
                 setPlanFilter('ALL')
@@ -1074,7 +1113,7 @@ export default function AdminPaymentsPage() {
                               <span className="handover-status__dot" aria-hidden="true" />
                               {getMatchLabel(tx.matchStatus, isVi)}
                             </span>
-                            {tx.rawPayload && (
+                            {/* {tx.rawPayload && (
                               <Button
                                 size="sm"
                                 variant="secondary"
@@ -1082,7 +1121,7 @@ export default function AdminPaymentsPage() {
                               >
                                 JSON
                               </Button>
-                            )}
+                            )} */}
                           </div>
                         </td>
                       </tr>
@@ -1098,12 +1137,11 @@ export default function AdminPaymentsPage() {
       {status === 'ready' && activeTab === 'reconcile' && (
         <div style={{ display: 'grid', gap: '24px', marginTop: '16px' }}>
           <form
-            className="card admin-filters"
-            style={{ marginTop: 0 }}
+            className="card revenue-search-bar revenue-search-bar--reconcile"
             onSubmit={(e) => e.preventDefault()}
             aria-label="Reconciliation global search"
           >
-            <label className="admin-filter" style={{ gridColumn: 'span 3' }}>
+            <label className="admin-filter">
               <span>
                 {isVi
                   ? 'Tìm kiếm toàn bảng đối soát (Họ tên, Email, Mã LV..., SePay ID, Trạng thái, Số tiền...)'
@@ -1123,7 +1161,7 @@ export default function AdminPaymentsPage() {
             </label>
             <button
               type="button"
-              className="btn btn-link btn-sm"
+              className="revenue-clear-btn"
               onClick={() => setReconcileSearch('')}
             >
               {isVi ? 'Xóa bộ lọc' : 'Clear'}
@@ -1269,9 +1307,8 @@ export default function AdminPaymentsPage() {
                         </td>
                         <td>
                           <span
-                            className={`handover-status handover-status--${
-                              order.status === 'NEEDS_REVIEW' ? 'danger' : 'info'
-                            }`}
+                            className={`handover-status handover-status--${order.status === 'NEEDS_REVIEW' ? 'danger' : 'info'
+                              }`}
                           >
                             <span className="handover-status__dot" aria-hidden="true" />
                             {order.status}
