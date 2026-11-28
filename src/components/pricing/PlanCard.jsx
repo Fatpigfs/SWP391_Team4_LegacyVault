@@ -86,6 +86,13 @@ export default function PlanCard({
           &nbsp;
         </p>
       )}
+      {text.testNote ? (
+        <p className="plan-card__test-note">{text.testNote}</p>
+      ) : (
+        <p className="plan-card__test-note plan-card__note--empty" aria-hidden="true">
+          &nbsp;
+        </p>
+      )}
       {isSelectable && dividerSrc && <img className="plan-card__divider" src={dividerSrc} alt="" />}
 
       <ul className={`plan-card__features${showFeatureIcons ? ' plan-card__features--icons' : ''}`}>

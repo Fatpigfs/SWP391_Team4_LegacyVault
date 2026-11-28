@@ -62,6 +62,7 @@ const en = {
       name: 'Essentials',
       headline: "Unlock Assignments and Dead Man's Switch.",
       cta: 'Start Essentials',
+      testNote: 'Test: 3 phút với giá 2000 đồng',
       features: enFullFeatures,
     },
     plus: {
@@ -70,6 +71,7 @@ const en = {
       headline: 'All Essentials features for a full year.',
       cta: 'Start Yearly Plan',
       billingNote: 'billed annually',
+      testNote: 'Test: 5 phút với giá 10000 đồng',
       features: enFullFeatures,
     },
   },
@@ -120,6 +122,7 @@ const vi = {
       name: 'Essentials',
       headline: "Mở khóa tính năng Assignments và Dead Man's Switch.",
       cta: 'Chọn gói Essentials',
+      testNote: 'Test: 3 phút với giá 2000 đồng',
       features: viFullFeatures,
     },
     plus: {
@@ -128,6 +131,7 @@ const vi = {
       headline: 'Đầy đủ tính năng gói Essentials trong trọn 1 năm.',
       cta: 'Chọn gói Yearly Plan',
       billingNote: 'thanh toán hằng năm',
+      testNote: 'Test: 5 phút với giá 10000 đồng',
       features: viFullFeatures,
     },
   },
